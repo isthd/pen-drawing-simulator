@@ -1,7 +1,7 @@
 import type { Config } from '../config';
 
 /** 解析解像度上のポリライン（x,y,幅 の配列） */
-export interface Poly { x: number[]; y: number[]; w: number[] }
+export interface Poly { x: number[]; y: number[]; w: number[]; /** ベタ塗りの線（幅は設計空間ではなく解析px固定） */ fill?: boolean }
 
 const DX = [1, 0, -1, 0, 1, -1, -1, 1];
 const DY = [0, 1, 0, -1, 1, 1, -1, -1];

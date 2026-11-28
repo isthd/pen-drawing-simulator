@@ -23,18 +23,25 @@ self.onmessage = async (e: MessageEvent<ConvertRequest>) => {
     const long = Math.max(bmp.width, bmp.height);
     const ds = Math.min(1, CONFIG.maxOutputLongSide / long);
     const W = Math.max(2, Math.round(bmp.width * ds)), H = Math.max(2, Math.round(bmp.height * ds));
-    const as = Math.min(1, CONFIG.analysisLongSide / long);
-    const aw = Math.max(8, Math.round(bmp.width * as)), ah = Math.max(8, Math.round(bmp.height * as));
-    const ac = new OffscreenCanvas(aw, ah);
-    const actx = ac.getContext('2d', { willReadFrequently: true })!;
-    actx.fillStyle = '#fff';
-    actx.fillRect(0, 0, aw, ah);
-    actx.imageSmoothingQuality = 'high';
-    actx.drawImage(bmp, 0, 0, aw, ah);
-    bmp.close();
-    const rgba = actx.getImageData(0, 0, aw, ah).data;
+    // 指定の長辺サイズに描き直して画素を取り出す（判定用の縮小・解析用で使い分ける）
+    const sample = (longSide: number) => {
+      const as = longSide / long;
+      const aw = Math.max(8, Math.round(bmp.width * as)), ah = Math.max(8, Math.round(bmp.height * as));
+      const ac = new OffscreenCanvas(aw, ah);
+      const actx = ac.getContext('2d', { willReadFrequently: true })!;
+      actx.fillStyle = '#fff';
+      actx.fillRect(0, 0, aw, ah);
+      actx.imageSmoothingQuality = 'high';
+      actx.drawImage(bmp, 0, 0, aw, ah);
+      return { rgba: actx.getImageData(0, 0, aw, ah).data, w: aw, h: ah };
+    };
 
-    const drawing = imageToDrawing(rgba, aw, ah, W, H, hashSeed(seed));
+    let drawing: Drawing;
+    try {
+      drawing = imageToDrawing(sample, long, W, H, hashSeed(seed)).drawing;
+    } finally {
+      bmp.close();
+    }
 
     // 完成画像（アニメーションの最後と同じストロークを全部描いたもの）
     const paper = new OffscreenCanvas(W, H);

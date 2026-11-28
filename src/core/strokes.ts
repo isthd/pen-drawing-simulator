@@ -45,7 +45,18 @@ function movingAverage(a: number[], r: number): number[] {
 }
 
 /** ポリライン群（解析解像度）→ 手描き風のストロークを作り、描く順番に並べる */
-export function buildDrawing(polys: Poly[], scale: number, width: number, height: number, seed: number, cfg: Config): Drawing {
+export interface BuildOptions {
+  /** 筆圧の基準にする元の線幅（解析px）。省略時は全ストロークの中央値 */
+  refWidth?: number;
+  /** ベタ塗りの線（主線を描き終えてから最後に塗る） */
+  fills?: Poly[];
+  /** ベタ塗りの線の揺れ（通常の揺れに対する倍率） */
+  fillWobble?: number;
+}
+
+export function buildDrawing(
+  polys: Poly[], scale: number, width: number, height: number, seed: number, cfg: Config, opts: BuildOptions = {},
+): Drawing {
   const unit = Math.max(width, height) / 1000; // 出力長辺1000pxあたりの単位
   const pen = cfg.pen;
   const baseW = pen.baseWidthPer1000 * unit;
@@ -55,7 +66,7 @@ export function buildDrawing(polys: Poly[], scale: number, width: number, height
   const allW: number[] = [];
   for (const p of polys) for (const w of p.w) allW.push(w);
   allW.sort((a, b) => a - b);
-  const medW = allW.length ? allW[allW.length >> 1] : 2;
+  const medW = opts.refWidth ?? (allW.length ? allW[allW.length >> 1] : 2);
 
   const strokes: Stroke[] = [];
   const minLen = cfg.trace.minStrokeLength;
@@ -120,7 +131,34 @@ export function buildDrawing(polys: Poly[], scale: number, width: number, height
     strokes.push({ pts, w, color, length: L });
   }
 
-  return { width, height, strokes: orderStrokes(strokes, width, height), seed };
+  const ordered = orderStrokes(strokes, width, height);
+
+  // ベタ塗り：太さは一定、揺れは小さく、インクだまりや抜けは付けない（塗りムラを防ぐ）
+  const fillStrokes: Stroke[] = [];
+  const famp = pen.wobbleAmpPer1000 * unit * (opts.fillWobble ?? 0.35);
+  const fwl = pen.wobbleWavelengthPer1000 * unit;
+  for (const p of opts.fills ?? []) {
+    const n = p.x.length;
+    if (n < 2) continue;
+    const sseed = (rand() * 1e9) | 0;
+    const pts = new Float32Array(n * 2);
+    const w = new Float32Array(n);
+    let L = 0;
+    for (let i = 0; i < n; i++) {
+      if (i > 0) L += Math.hypot(p.x[i] - p.x[i - 1], p.y[i] - p.y[i - 1]) * scale;
+      const u = L / fwl;
+      pts[i * 2] = (p.x[i] + 0.5) * scale + noise1(u, sseed) * famp;
+      pts[i * 2 + 1] = (p.y[i] + 0.5) * scale + noise1(u, sseed + 7) * famp;
+      w[i] = Math.max(0.5 * unit, p.w[i] * scale * (1 + noise1(L / (fwl * 0.6), sseed + 13) * 0.06));
+    }
+    if (L < 0.05) pts[(n - 1) * 2] += 0.3 * unit; // 点だけの短い線も描かれるように
+    fillStrokes.push({ pts, w, color: pen.inkColorDark, length: Math.max(L, 0.3 * unit), fill: true });
+  }
+  const last = ordered[ordered.length - 1];
+  const start = last ? { x: last.pts[last.pts.length - 2], y: last.pts[last.pts.length - 1] } : undefined;
+  const orderedFills = orderStrokes(fillStrokes, width, height, start, true);
+
+  return { width, height, strokes: ordered.concat(orderedFills), seed };
 }
 
 function reverseStroke(s: Stroke): Stroke {
@@ -132,17 +170,20 @@ function reverseStroke(s: Stroke): Stroke {
 }
 
 /** 人が描く順番：長い輪郭 → 中くらい → 細部。各段階はペン移動が短くなる順 */
-export function orderStrokes(strokes: Stroke[], width: number, height: number): Stroke[] {
+export function orderStrokes(
+  strokes: Stroke[], width: number, height: number,
+  start?: { x: number; y: number }, singleTier = false,
+): Stroke[] {
   const diag = Math.hypot(width, height);
-  const tiers: Stroke[][] = [[], [], []];
-  for (const s of strokes) {
+  const tiers: Stroke[][] = singleTier ? [strokes.slice()] : [[], [], []];
+  if (!singleTier) for (const s of strokes) {
     if (s.length >= diag * 0.06) tiers[0].push(s);
     else if (s.length >= diag * 0.02) tiers[1].push(s);
     else tiers[2].push(s);
   }
   const out: Stroke[] = [];
   // 主役付近（中央やや上）から描き始める
-  let px = width * 0.5, py = height * 0.35;
+  let px = start?.x ?? width * 0.5, py = start?.y ?? height * 0.35;
   for (const tier of tiers) {
     const used = new Uint8Array(tier.length);
     // 空間グリッドで近傍探索を高速化

@@ -8,6 +8,8 @@ export interface Stroke {
   color: [number, number, number];
   /** 全長(px) */
   length: number;
+  /** ベタ塗り・ハッチングの線（ペンを大きく持ち上げずに続けて塗る） */
+  fill?: boolean;
 }
 
 /** 描画データ（ストロークの集合）。完成画像もアニメーションもこれだけから描く */

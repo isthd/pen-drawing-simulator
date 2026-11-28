@@ -62,9 +62,13 @@ export function buildTimeline(d: Drawing, cfg: Config['animation'], speed = 1): 
     const totalCost = c[m - 1] || 1;
     for (let j = 0; j < m; j++) c[j] /= totalCost;
     cum.push(c);
-    const dt = totalCost / v + 0.05;
+    const dt = totalCost / (v * (s.fill ? cfg.fillSpeed : 1)) + (s.fill ? 0.015 : 0.05);
     const travel = Math.hypot(s.pts[0] - px, s.pts[1] - py);
-    const g = (cfg.penLiftMinMs + rand() * (cfg.penLiftMaxMs - cfg.penLiftMinMs)) / 1000 + Math.min(0.15, travel / (v * 6));
+    let g = (cfg.penLiftMinMs + rand() * (cfg.penLiftMaxMs - cfg.penLiftMinMs)) / 1000;
+    // すぐ近くの線へ移るときは間を短く、塗りの往復はほとんど止まらない
+    const near = Math.min(1, travel / (Math.hypot(d.width, d.height) * cfg.nearTravelRatio));
+    g *= (s.fill ? cfg.fillLiftScale : 1) * (0.45 + 0.55 * near);
+    g += Math.min(0.15, travel / (v * 6));
     draw.push(dt); gap.push(i === 0 ? 0.15 : g);
     natural += dt + gap[i];
     px = s.pts[(m - 1) * 2]; py = s.pts[(m - 1) * 2 + 1];
